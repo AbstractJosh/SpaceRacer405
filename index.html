@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS405 Project 2 — Space Racer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: #dff3ff; user-select: none; }
+  canvas { display: block; }
+  [hidden] { display: none !important; }
+
+  /* G7 — HUD: always on top of the canvas */
+  #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 8px #000; }
+  .panel { position: absolute; top: 18px; display: flex; gap: 26px; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; }
+  .panel.left { left: 24px; } .panel.right { right: 24px; }
+  .panel b { display: block; font-size: 28px; font-weight: 600; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+  #lives { color: #ff5d6c; }
+  #banner { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 8px 16px;
+            background: #000a; border: 1px solid #6cf8; border-radius: 6px; font-size: 14px; white-space: nowrap; }
+
+  #overlay { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: #000b; }
+  #title { margin: 0 0 14px; font-size: 64px; font-weight: 700; letter-spacing: .14em; }
+  #text { margin: 0; font-size: 17px; line-height: 1.7; color: #b9d3e6; }
+  #text b { color: #fff; }
+
+  /* Key icon: a small keycap */
+  kbd { display: inline-block; box-sizing: border-box; min-width: 24px; padding: 1px 6px; text-align: center;
+        font: 600 12px/17px Consolas, ui-monospace, monospace; letter-spacing: 0; text-transform: none; color: #fff;
+        background: #14222fd9; border: 1px solid #8fc8ee99; border-bottom-width: 3px; border-radius: 5px; text-shadow: none; }
+
+  /* Key hints, bottom right: keys | action. They come after #overlay, so the start / pause screens do not dim them. */
+  .keys { position: absolute; right: 24px; bottom: 20px; display: grid; grid-template-columns: auto auto; gap: 5px 10px;
+          align-items: center; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
+  .keys span { display: flex; gap: 3px; justify-content: flex-end; }
+
+  /* Pause menu: the only part of the HUD that takes the mouse */
+  #pause { pointer-events: auto; display: grid; gap: 16px; width: 380px; margin: 0 auto; font-size: 15px;
+           letter-spacing: .08em; text-transform: uppercase; }
+  #pause label { display: grid; grid-template-columns: 84px 1fr 48px; gap: 14px; align-items: center; text-align: left; }
+  #pause input { accent-color: #6cf; cursor: pointer; }
+  #pause output { text-align: right; font-variant-numeric: tabular-nums; }
+  #pause div { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
+  #pause button { font: inherit; letter-spacing: inherit; text-transform: inherit; padding: 9px 16px; color: inherit; cursor: pointer;
+                  background: #14222fd9; border: 1px solid #6cf8; border-radius: 6px; }
+  #pause button:hover { border-color: #6cf; background: #1d3447; }
+  #pause :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="panel left">
+    <div>Lives <b id="lives"></b></div>
+    <div>Score <b id="score">0</b></div>
+  </div>
+  <div class="panel right">
+    <div>Distance <b id="distance">0</b></div>
+    <div>Speed <b id="speed">0</b></div>
+  </div>
+  <div id="banner" hidden>GOD MODE — game frozen, free camera</div>
+  <div id="overlay">
+    <div>
+      <h1 id="title">LOADING</h1>
+      <p id="text"></p>
+      <div id="pause" hidden>
+        <label>Master <input type="range" id="vol-master" min="0" max="1" step="0.05"><output></output></label>
+        <label>Effects <input type="range" id="vol-sfx" min="0" max="1" step="0.05"><output></output></label>
+        <label>Engine <input type="range" id="vol-engine" min="0" max="1" step="0.05"><output></output></label>
+        <div>
+          <button id="resume">Resume <kbd>Esc</kbd></button>
+          <button id="restart">Restart <kbd>R</kbd></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="keys" id="keys-play" hidden>
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Steer
+    <span><kbd>Q</kbd><kbd>E</kbd></span> Slower / faster
+    <span><kbd>Space</kbd></span> Laser
+    <span><kbd>C</kbd></span> Cockpit view
+    <span><kbd>G</kbd></span> God mode
+    <span><kbd>M</kbd></span> Planet seam
+    <span><kbd>L</kbd></span> Show LODs
+    <span><kbd>R</kbd></span> Restart
+    <span><kbd>Esc</kbd></span> Pause
+  </div>
+  <div class="keys" id="keys-god" hidden>
+    <span><kbd>Drag</kbd></span> Look
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Move
+    <span><kbd>Q</kbd><kbd>E</kbd></span> Down / up
+    <span><kbd>Shift</kbd></span> Fast
+    <span><kbd>M</kbd></span> Planet seam
+    <span><kbd>L</kbd></span> Show LODs
+    <span><kbd>G</kbd></span> Fly back
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
