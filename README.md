@@ -3,7 +3,7 @@
 Fly to the planet, shoot or dodge the asteroids, arrive with at least one of three lives.
 
 - **GitHub repository:** https://github.com/AbstractJosh/SpaceRacer405
-- **Student number:** `<ADD>`
+- **Student number:** 32306
 
 ## Run
 
