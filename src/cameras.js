@@ -2,16 +2,18 @@
 //
 //   intro    piecewise Bézier fly-in (C¹ joints) that ends behind the ship
 //   chase    position and look-at target each trail the ship with a BezierFollower
-//   switch   chase ⇄ cockpit along a Bézier curve defined in the ship's local frame
-//   cockpit  rigidly attached to the ship (no curve needed)
+//   switch   chase ⇄ top along a Bézier curve defined in the ship's local frame; on the same t the
+//            projection blends from perspective to orthographic (see project)
+//   top      orthographic, straight down on the ship, rigidly attached to it (no curve needed)
 //   god      free camera driven by the player's input (no curve)
 //   return   god → game camera along a Bézier curve, then the game resumes
-import { Vector3, Quaternion, Euler } from 'three';
+import { Vector3, Quaternion, Euler, Matrix4 } from 'three';
 import { bezier, BezierPath, BezierFollower } from './bezier.js';
 import { CONFIG as C } from './config.js';
 
 const V = (a) => new Vector3(...a);
 const WORLD_UP = new Vector3(0, 1, 0);
+const TOP_UP = new Vector3(0, 0, -1);           // top view: the flight direction is the top of the screen
 const smooth = (t) => t * t * (3 - 2 * t);
 
 export class CameraRig {
@@ -30,21 +32,23 @@ export class CameraRig {
     this.chaseLook = V(C.CHASE_LOOK);
 
     // view switch: control points in the ship's local frame
-    this.sw = { t: 0, to: 'cockpit', p0: new Vector3(), p1: new Vector3(), arrive: new Vector3(), l0: new Vector3() };
+    this.sw = { t: 0, to: 'top', p0: new Vector3(), p1: new Vector3(), l0: new Vector3() };
+    this.ortho = new Matrix4();
     // god mode and the flight back
     this.god = { yaw: 0, pitch: 0, vel: new Vector3(), resume: 'chase', pos: new Vector3(), quat: new Quaternion() };
     this.ret = { t: 0, p: [new Vector3(), new Vector3(), new Vector3(), new Vector3()], q0: new Quaternion() };
 
     this._a = new Vector3(); this._b = new Vector3(); this._c = new Vector3(); this._d = new Vector3();
-    this._up = new Vector3(); this._tan = new Vector3(); this._q = new Quaternion(); this._e = new Euler(0, 0, 0, 'YXZ');
+    this._up = new Vector3(); this._tan = new Vector3(); this._e = new Euler(0, 0, 0, 'YXZ');
   }
 
   // --- helpers: points of the ship expressed in world or in the ship's local frame -------------
   toWorld(local, out) { return this.ship.root.localToWorld(out.copy(local)); }
   toLocal(world, out) { return this.ship.root.worldToLocal(out.copy(world)); }
-  cockpitLocal(out) { return this.ship.root.worldToLocal(this.ship.cockpit.getWorldPosition(out)); }
-  cockpitLookLocal(out) { return this.ship.root.worldToLocal(this.ship.cockpit.localToWorld(out.set(0, 0, -60))); }
-  hullUp(out) { return out.set(0, 1, 0).applyQuaternion(this.ship.hull.getWorldQuaternion(this._q)); }
+  // Top view: straight above a point `ahead` of the ship, at the height H where the perspective camera
+  // sees the same half-height as the orthographic one at the ship's plane: H = h / tan(fov/2).
+  topLocal(out) { return out.set(0, C.TOP_VIEW.halfHeight / Math.tan(this.camera.fov * Math.PI / 360), -C.TOP_VIEW.ahead); }
+  topLookLocal(out) { return out.set(0, 0, -C.TOP_VIEW.ahead); }
 
   aim(position, target, up) {
     this.camera.position.copy(position);
@@ -84,39 +88,38 @@ export class CameraRig {
     this.aim(this.posF.pos, this.lookF.pos, WORLD_UP);
   }
 
-  // --- (c) second view: cockpit, with a Bézier transition in the ship's local frame --------------
+  // --- (c) second view: orthographic top view, with a Bézier transition in the ship's local frame -
   toggleView() {
     const s = this.sw, T = C.SWITCH_T;
     if (this.mode === 'chase') {
-      s.to = 'cockpit';
+      s.to = 'top';
       this.toLocal(this.posF.pos, s.p0);
       // P1 = P0 + v·T/3 with v = camera velocity relative to the ship (root never rotates, so world
       // and local directions are the same). The switch starts with the motion the camera already has.
       s.p1.copy(this.posF.vel).sub(this.ship.vel).multiplyScalar(T / 3).add(s.p0);
-      s.arrive.set(0, 0.9, 2.2);                                 // P2 = P3 + this: drop into the seat from behind
       this.toLocal(this.lookF.pos, s.l0);
-    } else if (this.mode === 'cockpit') {
+    } else if (this.mode === 'top') {
       s.to = 'chase';
-      this.cockpitLocal(s.p0);
-      s.p1.copy(s.p0);                                           // relative velocity is zero in the cockpit
-      s.arrive.set(0, 0, 0);                                     // P2 = P3: arrive at rest relative to the ship
-      this.cockpitLookLocal(s.l0);
+      this.topLocal(s.p0);
+      s.p1.copy(s.p0);                                           // relative velocity is zero in the top view
+      this.topLookLocal(s.l0);
     } else return;                                               // ignore the key during another move
     s.t = 0;
     this.mode = 'switch';
   }
 
   updateSwitch(dt) {
-    const s = this.sw, toCockpit = s.to === 'cockpit';
+    const s = this.sw, toTop = s.to === 'top';
     s.t = Math.min(s.t + dt / C.SWITCH_T, 1);
-    // The end point is re-read every frame: it is a point ON the ship, so it moves (and banks) with it.
-    const p3 = toCockpit ? this.cockpitLocal(this._a) : this._a.copy(this.chaseOffset);
-    const p2 = this._b.copy(p3).add(s.arrive);
-    const pos = this.toWorld(bezier(s.p0, s.p1, p2, p3, s.t, this._c), this._c);
-    const l3 = toCockpit ? this.cockpitLookLocal(this._a) : this._a.copy(this.chaseLook);
+    // The end point is re-read every frame: it is a point fixed to the ship, so it moves with it.
+    // P2 = P3: the camera arrives at rest relative to the ship, so it hands over to the rigid top view
+    // (or to the followers, which then move with the ship) without a jerk.
+    const p3 = toTop ? this.topLocal(this._a) : this._a.copy(this.chaseOffset);
+    const pos = this.toWorld(bezier(s.p0, s.p1, p3, p3, s.t, this._c), this._c);
+    const l3 = toTop ? this.topLookLocal(this._a) : this._a.copy(this.chaseLook);
     const look = this.toWorld(bezier(s.l0, s.l0, l3, l3, s.t, this._d), this._d);
-    const k = toCockpit ? s.t : 1 - s.t;                         // how much of the ship's roll the camera has
-    this.aim(pos, look, this._up.lerpVectors(WORLD_UP, this.hullUp(this._b), k).normalize());
+    const k = toTop ? s.t : 1 - s.t;                             // up turns from world up to the flight direction
+    this.aim(pos, look, this._up.lerpVectors(WORLD_UP, TOP_UP, k).normalize());
     if (s.t >= 1) {
       this.mode = s.to;
       if (s.to === 'chase') {                                    // followers continue from here, moving with the ship
@@ -126,9 +129,34 @@ export class CameraRig {
     }
   }
 
-  updateCockpit() {
-    const cockpit = this.ship.cockpit;
-    this.aim(cockpit.getWorldPosition(this._a), cockpit.localToWorld(this._b.set(0, 0, -60)), this.hullUp(this._up));
+  updateTop() {
+    this.aim(this.toWorld(this.topLocal(this._a), this._a), this.toWorld(this.topLookLocal(this._b), this._b), TOP_UP);
+  }
+
+  // How orthographic the projection is: 0 = perspective, 1 = orthographic. It follows the t of the
+  // camera's Bézier move (eased), so the view flattens while the camera rises above the ship.
+  orthoAmount(mode = this.mode) {
+    if (mode === 'top') return 1;
+    if (mode === 'switch') return smooth(this.sw.to === 'top' ? this.sw.t : 1 - this.sw.t);
+    if (mode === 'return') return smooth(this.ret.t) * this.orthoAmount(this.god.resume);   // god mode is perspective
+    return 0;
+  }
+
+  // The projection is a blend P = (1 − s)·Pperspective + s·Portho. The orthographic half-height is
+  // h = d·tan(fov/2), d = the ship's depth in front of the camera, which is also the half-height the
+  // perspective camera sees at that depth: for every s the ship is drawn at the same size, and only
+  // what is nearer or farther flattens. In clip space z and w both stay affine in view z, so depth
+  // still increases with distance, and w = (1 − s)·(−z) + s > 0 for everything in front of the camera.
+  project() {
+    const cam = this.camera, s = this.orthoAmount();
+    cam.updateProjectionMatrix();
+    if (s === 0) return;
+    const d = Math.max(this._a.subVectors(this.ship.root.position, cam.position).dot(cam.getWorldDirection(this._b)), cam.near);
+    const h = d * Math.tan(cam.fov * Math.PI / 360), w = h * cam.aspect;
+    this.ortho.makeOrthographic(-w, w, h, -h, cam.near, cam.far, cam.coordinateSystem, cam.reversedDepth);
+    const P = cam.projectionMatrix.elements, O = this.ortho.elements;
+    for (let i = 0; i < 16; i++) P[i] += (O[i] - P[i]) * s;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
 
   // --- S4: god mode ----------------------------------------------------------------------------
@@ -193,9 +221,10 @@ export class CameraRig {
       case 'intro': this.updateIntro(gameDt); break;
       case 'chase': this.updateChase(gameDt); break;
       case 'switch': this.updateSwitch(gameDt); break;
-      case 'cockpit': this.updateCockpit(); break;
+      case 'top': this.updateTop(); break;
       case 'god': this.updateGod(realDt, keys); break;
       case 'return': this.updateReturn(realDt); break;
     }
+    this.project();
   }
 }

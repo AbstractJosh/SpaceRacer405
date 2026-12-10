@@ -1,8 +1,9 @@
 // Run with: npm run check
 import assert from 'node:assert/strict';
-import { Vector3 } from 'three';
+import { Vector3, PerspectiveCamera, Object3D } from 'three';
 import { bezier, BezierPath, BezierFollower } from '../src/bezier.js';
-import { spheresOverlap, segmentSphere } from '../src/collide.js';
+import { spheresOverlap, segmentSphere, segmentColumn, columnsOverlap } from '../src/collide.js';
+import { CameraRig } from '../src/cameras.js';
 import { lodLevel } from '../src/asteroids.js';
 import { CONFIG } from '../src/config.js';
 
@@ -35,11 +36,27 @@ near(f.pos, target, 1e-3); near(f.vel, u, 1e-3);
 // Collisions.
 assert.ok(spheresOverlap(V(0, 0, 0), 1, V(1.9, 0, 0), 1));
 assert.ok(!spheresOverlap(V(0, 0, 0), 1, V(2.1, 0, 0), 1));
+assert.ok(columnsOverlap(V(0, 0, 0), 1, V(1.9, 30, 0), 1));           // far above, but overlapping seen from the top
+assert.ok(!columnsOverlap(V(0, 0, 0), 1, V(2.1, 30, 0), 1));
 // A fast bolt jumps from z=10 to z=-10 in one frame, straight through a radius-1 sphere at the origin.
 assert.equal(segmentSphere(V(0, 0, 10), V(0, 0, -10), V(0, 0, 0), 1), 0.45);
 assert.equal(segmentSphere(V(2, 0, 10), V(2, 0, -10), V(0, 0, 0), 1), Infinity);   // passes beside it
 assert.equal(segmentSphere(V(0, 0, 10), V(0, 0, 5), V(0, 0, 0), 1), Infinity);     // stops short
 assert.equal(segmentSphere(V(0, 0, -5), V(0, 0, -10), V(0, 0, 0), 1), Infinity);   // already past it
+// The laser sheet hits a rock far above or below its path, but still not one beside it.
+assert.equal(segmentColumn(V(0, 0, 10), V(0, 0, -10), V(0, 30, 0), 1), 0.45);
+assert.equal(segmentColumn(V(2, 0, 10), V(2, 0, -10), V(0, -30, 0), 1), Infinity);
+
+// Top view projection blend: a point on the ship's plane stays put on screen for every blend amount,
+// a point nearer the camera is enlarged by perspective and lands on the plane's spot when fully orthographic.
+const cam = new PerspectiveCamera(60, 16 / 9, 0.5, 30000), rig = new CameraRig(cam, { root: new Object3D() });
+cam.position.set(0, 80, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+const screenX = (t, p) => { rig.mode = 'switch'; rig.sw.to = 'top'; rig.sw.t = t; rig.project();
+  return p.clone().applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix).x; };
+const onPlane = screenX(0, V(10, 0, 0));
+for (const t of [0.3, 0.7, 1]) assert.ok(Math.abs(screenX(t, V(10, 0, 0)) - onPlane) < 1e-9);
+assert.ok(screenX(0, V(10, 30, 0)) > onPlane * 1.5);
+assert.ok(Math.abs(screenX(1, V(10, 30, 0)) - onPlane) < 1e-9);
 
 // Level of detail: full detail up close, coarser with distance, and it depends on distance / radius only.
 const [[, lodNear], [, lodMid]] = CONFIG.ASTEROID_LODS;

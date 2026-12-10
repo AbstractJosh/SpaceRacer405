@@ -6,14 +6,15 @@ import { createShip } from './ship.js';
 import { AsteroidField } from './asteroids.js';
 import { Lasers, Explosions, createPipeline } from './effects.js';
 import { CameraRig } from './cameras.js';
-import { spheresOverlap } from './collide.js';
+import { spheresOverlap, columnsOverlap, segmentSphere } from './collide.js';
 import { Sounds } from './audio.js';
+import { toonOn } from './toon.js';
 
 const $ = (id) => document.getElementById(id);
 
 const SCREENS = {
   loading: ['LOADING', ''],
-  start: ['SPACE RACER', 'Reach the planet with at least one of your three lives.<br><br>Press <kbd>Enter</kbd> to launch'],
+  start: ['SPACE RACER', ''],                  // shown as images (#start in index.html), not as #title / #text
   paused: ['PAUSED', ''],                      // the pause menu (#pause in index.html) is shown below the title
   gameover: ['GAME OVER', ''],
   win: ['PLANET REACHED', ''],
@@ -55,6 +56,7 @@ class Game {
     this.sounds = new Sounds();
     await this.sounds.start();
     this._muzzle = new THREE.Vector3();
+    this._aim = new THREE.Vector3(); this._ray = new THREE.Vector3(); this._end = new THREE.Vector3();
     this.keys = new Set();
     this.bindInput();
     this.reset();
@@ -67,6 +69,7 @@ class Game {
   // --- G8: game states ---------------------------------------------------------------------------
   setState(state) {
     this.state = state;
+    document.body.dataset.state = state;       // the main menu's look is CSS keyed on this (index.html)
     const [title, text] = SCREENS[state] ?? [];
     $('overlay').hidden = !title;
     $('title').textContent = title ?? '';
@@ -75,10 +78,12 @@ class Game {
       : text ?? '';
     $('banner').hidden = state !== 'god';
     $('pause').hidden = state !== 'paused';
-    $('keys-play').hidden = state === 'loading' || state === 'god';      // key hints, bottom right
+    $('keys-play').hidden = ['loading', 'start', 'god'].includes(state);    // key hints, bottom right
     $('keys-god').hidden = state !== 'god';
+    document.body.style.cursor = state === 'playing' || state === 'intro' ? 'none' : '';   // mouse only on menus (and god mode, to drag)
+    if (state !== 'playing' && document.pointerLockElement) document.exitPointerLock();   // give the mouse back to menus
     // Sound follows the game clock: silent on the start screen, frozen in god mode. It keeps running in the
-    // pause menu, so the volume sliders can be heard while they are moved.
+    // pause menu, so the effects slider's test shot can be heard (the engine hum is muted there, frame).
     this.sounds?.setRunning(!['loading', 'start', 'god'].includes(state));
     if (state === 'intro') this.sounds.play('launch', 0.6);
     if (state === 'win') this.sounds.play('win');
@@ -91,6 +96,7 @@ class Game {
     this.score = 0;
     this.speed = C.SPEED_START;
     this.steer = new THREE.Vector2();          // lateral velocity (x, y)
+    this.ship.reticle.position.x = this.ship.reticle.position.y = 0;   // crosshair back on the ship's line
     this.cooldown = 0;                         // seconds until the laser may fire again
     this.invulnerable = 0;                     // seconds of invulnerability left
     this.time = 0;                             // game clock
@@ -108,6 +114,8 @@ class Game {
     addEventListener('keydown', (e) => {
       // Not in the pause menu: there the arrow keys and Space operate the focused slider or button.
       if (this.state !== 'paused' && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      // The Esc that released the mouse lock has already paused (pointerlockchange): don't let it resume at once.
+      if (e.code === 'Escape' && performance.now() - this.unlockedAt < 300) return;
       if (!e.repeat) this.press(e.code);
       this.keys.add(e.code);
     });
@@ -119,9 +127,33 @@ class Game {
     });
     // God mode: drag with the mouse to look around.
     const canvas = this.renderer.domElement;
-    canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
-    canvas.addEventListener('pointermove', (e) => { if (e.buttons) this.rig.drag(e.movementX, e.movementY); });
-    // Pause menu: one slider per volume bus of audio.js, and two buttons that act like their keys.
+    // Left mouse button fires: held like a key, as 'Mouse0'.
+    canvas.addEventListener('pointerdown', (e) => {
+      // Capture keeps a god-mode drag going outside the canvas. Not while the mouse is locked: there it throws
+      // (InvalidStateError) and the rest of this handler, firing included, would never run.
+      if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId);
+      if (this.state === 'start') this.press('Mouse0');
+      else if (e.button === 0) this.keys.add('Mouse0');
+      // Mouse aiming: a click while playing locks the mouse to the game, so its movement never stops at the
+      // screen edge. Keyboard-only players never click, so for them the crosshair stays straight ahead.
+      if (this.state === 'playing' && !document.pointerLockElement) canvas.requestPointerLock()?.catch?.(() => {});
+    });
+    canvas.addEventListener('pointerup', (e) => { if (e.button === 0) this.keys.delete('Mouse0'); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.buttons) this.rig.drag(e.movementX, e.movementY);
+      if (this.state !== 'playing' || this.rig.orthoAmount() > 0.5) return;   // no mouse aiming in the top view
+      // The mouse moves only the crosshair (a child of the ship's root, 70 units ahead); the keys still steer the ship.
+      const r = this.ship.reticle.position, clamp = THREE.MathUtils.clamp, k = C.MOUSE_AIM * this.aimScale;
+      r.x = clamp(r.x + e.movementX * k, -C.AIM_RANGE.x, C.AIM_RANGE.x);
+      r.y = clamp(r.y - e.movementY * k, -C.AIM_RANGE.y, C.AIM_RANGE.y);
+    });
+    // Leaving the lock (Esc, switching windows) while playing pauses, like Esc does.
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement || this.state !== 'playing') return;
+      this.unlockedAt = performance.now();
+      this.setState('paused');
+    });
+    // Pause menu: one slider per volume bus of audio.js, two buttons that act like their keys, and Main menu.
     for (const name of ['master', 'sfx', 'engine']) {
       const slider = $(`vol-${name}`);
       const show = () => { slider.nextElementSibling.textContent = `${Math.round(slider.value * 100)}%`; };
@@ -130,19 +162,28 @@ class Game {
       slider.addEventListener('input', () => { this.sounds.setVolume(name, +slider.value); show(); });
     }
     $('vol-sfx').addEventListener('change', () => this.sounds.play('laser', 0.3));   // a test shot at the new level
+    // Mouse aim sensitivity: a multiplier on C.MOUSE_AIM, remembered in localStorage like the volumes.
+    const aim = $('aim-sens'), showAim = () => { aim.nextElementSibling.textContent = `${Math.round(aim.value * 100)}%`; };
+    const saved = +localStorage.getItem('aimSensitivity');
+    this.aimScale = saved >= 0.25 && saved <= 3 ? saved : 1;
+    aim.value = this.aimScale;
+    showAim();
+    aim.addEventListener('input', () => { this.aimScale = +aim.value; localStorage.setItem('aimSensitivity', aim.value); showAim(); });
     $('resume').addEventListener('click', () => this.press('Escape'));
     $('restart').addEventListener('click', () => this.press('KeyR'));
+    $('menu').addEventListener('click', () => { this.reset(); this.setState('start'); });   // same as on load
   }
 
   press(code) {
     const s = this.state, pause = code === 'Escape' || code === 'KeyP';
-    if (code === 'Enter' && s === 'start') this.setState('intro');
+    if (s === 'start') this.setState('intro');   // any key or click launches
     else if (pause && s === 'playing') this.setState('paused');
     else if (pause && s === 'paused') this.setState('playing');
     else if (code === 'KeyR' && s !== 'loading' && s !== 'start') { this.reset(); this.setState('intro'); }
     else if (code === 'KeyC' && s === 'playing') this.rig.toggleView();
     else if (code === 'KeyM') this.planet.seamFix.value = 1 - this.planet.seamFix.value;
     else if (code === 'KeyL') this.asteroids.showLods = !this.asteroids.showLods;
+    else if (code === 'KeyT') toonOn.value = 1 - toonOn.value;
     else if (code === 'KeyG' && (s === 'playing' || s === 'paused')) {
       this.beforeGod = s;                      // S4: G freezes the game and detaches the camera …
       this.setState('god');
@@ -172,10 +213,9 @@ class Game {
 
     const throttle = (this.speed - C.SPEED_MIN) / (C.SPEED_MAX - C.SPEED_MIN);
     this.ship.animate(this.time, throttle, this.steer.x / C.STEER_SPEED, this.steer.y / C.STEER_SPEED);
-    this.sounds.setEngine(throttle, gameDt > 0 || this.state === 'paused');   // the hum idles on in the pause menu
-    this.rig.update(gameDt, dt, this.keys);
+    this.sounds.setEngine(throttle, gameDt > 0);                 // silent whenever the game clock stops (pause menu too)
     this.camera.fov = C.FOV + 12 * throttle;                     // wider view at speed
-    this.camera.updateProjectionMatrix();
+    this.rig.update(gameDt, dt, this.keys);                      // also builds the projection matrix
     this.sky.position.copy(this.camera.position);                // T3: the sky is always centred on the camera
 
     this.updateHud();
@@ -206,20 +246,29 @@ class Game {
       this.sounds.play('explosion', 0.8, 0.8 + 0.4 * Math.random());
     };
 
-    // G4: laser with a limited fire rate.
+    // Once the view is mostly flat (top view, cameras.js) height cannot be seen, so both tests ignore it:
+    // what visibly touches on screen collides. Mouse aiming is off there: the crosshair goes back to centre.
+    const flat = this.rig.orthoAmount() > 0.5;
+    if (flat) ship.reticle.position.x = ship.reticle.position.y = 0;
+
+    // G4: laser on a key (Space) or the left mouse button, with a limited fire rate.
     this.cooldown -= dt;
-    if (this.keys.has('Space') && this.cooldown <= 0) {
+    if (this.held('Space', 'Mouse0') && this.cooldown <= 0) {
       this.cannon = -(this.cannon || 1);                         // alternate between the two cannons
-      this.lasers.fire(this._muzzle.set(p.x + 0.8 * this.cannon, p.y - 0.24, p.z - 2.8));
+      const muzzle = this._muzzle.set(p.x + 0.8 * this.cannon, p.y - 0.24, p.z - 2.8);
+      this.lasers.fire(muzzle, this.aimPoint(muzzle, flat));
       this.sounds.play('laser', 0.3, 0.9 + 0.25 * Math.random());
       this.cooldown = 1 / C.FIRE_RATE;
     }
-    this.lasers.update(dt, rocks, (i) => { blowUp(i); this.score++; });   // G6: one point per asteroid shot
+    // G6: one point per asteroid shot.
+    this.lasers.update(dt, rocks, (i) => { blowUp(i); this.score++; }, flat);
 
-    // G5: sphere–sphere test against the ship; a hit costs a life and starts ~2 s of invulnerability.
+    // G5: sphere–sphere test against the ship (column test in the top view); a hit costs a life and
+    // starts ~2 s of invulnerability.
     this.invulnerable = Math.max(0, this.invulnerable - dt);
     if (this.invulnerable === 0) {
-      const i = rocks.items.findIndex((a) => a.alive && spheresOverlap(p, C.SHIP_RADIUS, a.pos, a.radius));
+      const overlap = flat ? columnsOverlap : spheresOverlap;
+      const i = rocks.items.findIndex((a) => a.alive && overlap(p, C.SHIP_RADIUS, a.pos, a.radius));
       if (i >= 0) {
         blowUp(i);
         this.lives--;
@@ -232,6 +281,26 @@ class Game {
 
     if (this.lives <= 0) this.setState('gameover');
     else if (this.distance() <= 0) this.setState('win');         // G2: inside the win sphere
+  }
+
+  // Where a bolt from `muzzle` must fly to hit what is UNDER the crosshair on screen. The crosshair is 70
+  // units ahead, but the camera sits behind and above the cannons: aiming the bolt at the crosshair itself
+  // only matches the screen at exactly 70 units, and a rock farther away under the crosshair is missed.
+  // So: follow the camera's ray through the crosshair, take the first asteroid it enters in front of the
+  // cannon, and aim at that point; if it meets none, aim at the far end of the bolt's range on that ray.
+  // In the top view the camera looks straight down, so the bolt simply flies at the crosshair.
+  aimPoint(muzzle, flat) {
+    const aim = this._aim.copy(this.ship.reticle.position).add(this.ship.root.position);   // root never rotates
+    if (flat) return aim;
+    const eye = this.camera.position, ray = this._ray.subVectors(aim, eye).normalize();
+    const length = eye.distanceTo(muzzle) + C.BOLT_RANGE, end = this._end.copy(eye).addScaledVector(ray, length);
+    let first = 1;
+    for (const a of this.asteroids.items) {
+      if (!a.alive) continue;
+      const t = segmentSphere(eye, end, a.pos, a.radius);
+      if (t < first && eye.z + ray.z * length * t < muzzle.z) first = t;   // only rocks ahead of the cannon
+    }
+    return aim.copy(eye).addScaledVector(ray, length * first);
   }
 
   // Distance left to the win sphere around the planet.

@@ -8,6 +8,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG as C } from './config.js';
+import { toon } from './toon.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 // Debug colours for key L, one per level: red = full detail, then green, then blue.
@@ -44,6 +45,7 @@ export class AsteroidField {
       map: tex.rockColor, normalMap: tex.rockNormal, roughnessMap: tex.rockRough, roughness: 1, metalness: 0,
     });
     material.normalScale.set(1.5, 1.5);
+    toon(material);                                             // key T
     // One InstancedMesh per level of detail, all with the same material. Each has room for every asteroid;
     // lod.count says how many of its instances are in use this frame.
     this.lods = C.ASTEROID_LODS.map(([detail]) => {

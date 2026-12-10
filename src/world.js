@@ -1,10 +1,11 @@
 // Textures, sky, star and planet.
 import * as THREE from 'three/webgpu';
 import {
-  positionLocal, normalWorld, normalView, positionViewDirection,
-  atan, asin, fract, fwidth, dFdx, dFdy, select, texture, uniform, vec2, vec3, smoothstep, PI, TWO_PI,
+  positionLocal, normalWorld, normalView, positionViewDirection, screenUV, screenSize, cameraWorldMatrix, equirectUV,
+  atan, asin, fract, fwidth, dFdx, dFdy, select, texture, uniform, vec2, vec3, vec4, smoothstep, PI, TWO_PI,
 } from 'three/tsl';
 import { CONFIG as C } from './config.js';
+import { toon } from './toon.js';
 
 // T1 / T5 — load a texture with the right colour space.
 // Colour maps are stored sRGB-encoded and must be decoded to linear before lighting (srgb: true).
@@ -46,9 +47,23 @@ export function canvasTexture(w, h, draw) {
 
 // T3 — sky sphere: an equirectangular star map on the inside of a big sphere. It is re-centred on
 // the camera every frame (main.js) and never writes depth, so nothing can ever be "behind" it.
+// The sphere only decides WHICH pixels are sky; the colour comes from the direction that pixel looks
+// in, computed as for a perspective camera with the current fov. For a perspective camera that is the
+// same as the sphere's own direction. The orthographic top view would otherwise see only a 120-unit
+// patch of the 15000-unit sphere (a few texels blown up to fill the screen); this way it still shows
+// the sky as seen looking down. The map is read with equirectUV, the same mapping three.js uses for
+// scene.environment, so reflections line up with the visible sky.
 export function createSky(tex) {
-  const material = new THREE.MeshBasicNodeMaterial({ map: tex.sky, side: THREE.BackSide, depthWrite: false });
-  material.color.setScalar(1.7);                      // lift the faint nebula
+  const tanHalf = uniform(1).onRenderUpdate(({ camera }) => Math.tan(camera.fov * Math.PI / 360));
+  const ndc = screenUV.mul(2).sub(1);                 // screenUV starts top-left, y down
+  const ray = cameraWorldMatrix.mul(vec4(
+    ndc.x.mul(tanHalf).mul(screenSize.x.div(screenSize.y)), ndc.y.negate().mul(tanHalf), -1, 0)).xyz.normalize();
+  const uv = equirectUV(ray);
+  // u jumps 1 → 0 on one meridian; the jump is removed from the derivatives (as for the planet, T2) so the
+  // mip level stays right there instead of showing a line.
+  const grad = (d) => vec2(d.x.sub(d.x.round()), d.y);
+  const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
+  material.colorNode = texture(tex.sky, uv).grad(grad(dFdx(uv)), grad(dFdy(uv))).mul(1.7);   // 1.7 lifts the faint nebula
   const sky = new THREE.Mesh(new THREE.SphereGeometry(C.SKY_RADIUS, 48, 24), material);
   sky.frustumCulled = false;
   sky.renderOrder = -1;
@@ -113,6 +128,7 @@ export function createPlanet(tex, sunDirection) {
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   material.colorNode = day;
   material.emissiveNode = night.rgb.mul(nightMask).mul(1.2).add(atmosphere);
+  toon(material);                                    // key T
 
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(C.PLANET_RADIUS, 96, 48), material);
   mesh.position.set(0, 0, -(C.ROUTE + C.WIN_FACTOR * C.PLANET_RADIUS));

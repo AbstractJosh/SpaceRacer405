@@ -24,6 +24,20 @@
   #text { margin: 0; font-size: 17px; line-height: 1.7; color: #b9d3e6; }
   #text b { color: #fff; }
 
+  /* Main menu: drifting star map behind the title. The sky is 2:1, so at full height one tile is 200vh wide
+     and moving by exactly that loops without a jump. Text is pre-rendered (tools/make_textures.py). */
+  #start { display: none; gap: 56px; justify-items: center; }
+  #start img { filter: drop-shadow(0 0 18px #6cf9); }
+  #start .title { width: min(78vw, 1050px); }
+  #start .press { width: min(46vw, 520px); animation: blink 1.4s ease-in-out infinite alternate; }
+  body[data-state=start] #start { display: grid; }
+  body[data-state=start] #title, body[data-state=start] #text, body[data-state=start] .panel,
+  body[data-state=loading] .panel { display: none; }
+  body[data-state=start] #overlay { background: url(textures/sky.jpg) 0 0 / auto 100% repeat-x;
+                                    animation: drift 240s linear infinite; }
+  @keyframes drift { to { background-position: -200vh 0; } }
+  @keyframes blink { from { opacity: 1; } to { opacity: .35; } }
+
   /* Key icon: a small keycap */
   kbd { display: inline-block; box-sizing: border-box; min-width: 24px; padding: 1px 6px; text-align: center;
         font: 600 12px/17px Consolas, ui-monospace, monospace; letter-spacing: 0; text-transform: none; color: #fff;
@@ -37,7 +51,7 @@
   /* Pause menu: the only part of the HUD that takes the mouse */
   #pause { pointer-events: auto; display: grid; gap: 16px; width: 380px; margin: 0 auto; font-size: 15px;
            letter-spacing: .08em; text-transform: uppercase; }
-  #pause label { display: grid; grid-template-columns: 84px 1fr 48px; gap: 14px; align-items: center; text-align: left; }
+  #pause label { display: grid; grid-template-columns: 104px 1fr 48px; gap: 14px; align-items: center; text-align: left; }
   #pause input { accent-color: #6cf; cursor: pointer; }
   #pause output { text-align: right; font-variant-numeric: tabular-nums; }
   #pause div { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
@@ -60,27 +74,35 @@
   <div id="banner" hidden>GOD MODE — game frozen, free camera</div>
   <div id="overlay">
     <div>
+      <div id="start">
+        <img class="title" src="ui/title.png" alt="Space Racer">
+        <img class="press" src="ui/press.png" alt="Press anything to launch">
+      </div>
       <h1 id="title">LOADING</h1>
       <p id="text"></p>
       <div id="pause" hidden>
         <label>Master <input type="range" id="vol-master" min="0" max="1" step="0.05"><output></output></label>
         <label>Effects <input type="range" id="vol-sfx" min="0" max="1" step="0.05"><output></output></label>
         <label>Engine <input type="range" id="vol-engine" min="0" max="1" step="0.05"><output></output></label>
+        <label>Mouse aim <input type="range" id="aim-sens" min="0.25" max="3" step="0.05"><output></output></label>
         <div>
           <button id="resume">Resume <kbd>Esc</kbd></button>
           <button id="restart">Restart <kbd>R</kbd></button>
+          <button id="menu">Main menu</button>
         </div>
       </div>
     </div>
   </div>
   <div class="keys" id="keys-play" hidden>
     <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> Steer
+    <span><kbd>Mouse</kbd></span> Aim
     <span><kbd>Q</kbd><kbd>E</kbd></span> Slower / faster
-    <span><kbd>Space</kbd></span> Laser
-    <span><kbd>C</kbd></span> Cockpit view
+    <span><kbd>Space</kbd> / <kbd>Click</kbd></span> Laser
+    <span><kbd>C</kbd></span> Top view
     <span><kbd>G</kbd></span> God mode
     <span><kbd>M</kbd></span> Planet seam
     <span><kbd>L</kbd></span> Show LODs
+    <span><kbd>T</kbd></span> Toon shading
     <span><kbd>R</kbd></span> Restart
     <span><kbd>Esc</kbd></span> Pause
   </div>
@@ -91,6 +113,7 @@
     <span><kbd>Shift</kbd></span> Fast
     <span><kbd>M</kbd></span> Planet seam
     <span><kbd>L</kbd></span> Show LODs
+    <span><kbd>T</kbd></span> Toon shading
     <span><kbd>G</kbd></span> Fly back
   </div>
 </div>

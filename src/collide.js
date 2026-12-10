@@ -1,4 +1,7 @@
 // Collision tests written by hand (Section 2). Everything is a bounding sphere.
+import { Vector3 } from 'three';
+
+const _a = new Vector3(), _b = new Vector3(), _c = new Vector3();
 
 // Two spheres overlap when the distance between centres is less than the sum of radii.
 // Compared squared, so no square root is needed.
@@ -22,4 +25,16 @@ export function segmentSphere(a, b, c, r) {
   if (A === 0 || disc < 0) return Infinity;      // the line misses the sphere
   const t = (-B - Math.sqrt(disc)) / (2 * A);    // smaller root = entry point
   return t >= 0 && t <= 1 ? t : Infinity;        // hit must lie on this frame's segment
+}
+
+// The laser as a vertical sheet: the same test with every point dropped onto the horizontal plane
+// (y = 0), so the sphere acts as an infinite vertical column and height no longer matters.
+export function segmentColumn(a, b, c, r) {
+  return segmentSphere(_a.set(a.x, 0, a.z), _b.set(b.x, 0, b.z), _c.set(c.x, 0, c.z), r);
+}
+
+// The ship as a vertical column, for the top view: the sphere–sphere test in the horizontal plane, so a
+// rock the ship visibly flies through counts even if it is above or below it.
+export function columnsOverlap(c1, r1, c2, r2) {
+  return spheresOverlap(_a.set(c1.x, 0, c1.z), r1, _b.set(c2.x, 0, c2.z), r2);
 }

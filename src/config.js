@@ -11,6 +11,8 @@ export const CONFIG = {
   THROTTLE_RATE: 20,      // units/s² when holding Q / E
   STEER_SPEED: 32,        // lateral units/s at full input
   STEER_RESPONSE: 5,      // 1/s, how fast the ship reaches that lateral speed
+  MOUSE_AIM: 0.05,        // optional mouse aiming: crosshair units moved per pixel of mouse movement
+  AIM_RANGE: { x: 30, y: 18 },   // how far the crosshair (70 units ahead) can be moved off the ship's line
   BOUNDS: { x: 55, y: 34 },      // how far the ship can steer from the route; asteroids stay inside the same box
   SHIP_RADIUS: 2.0,
   LIVES: 3,
@@ -43,13 +45,15 @@ export const CONFIG = {
   CHASE_LOOK: [0, 1, -30],        // look-at target in the ship's local frame
   CHASE_T: 0.6,                   // duration of the trailing curve for the position
   LOOK_T: 0.3,                    // … and for the look-at target
-  INTRO_T: 5,
+  INTRO_T: 2.5,            // seconds for the fly-in after launching (S2 a needs the curve, not a length)
   INTRO_PATH: [[25, 6, -70], [42, 13, -15], [26, 10, 26]],   // ship-local waypoints; CHASE_OFFSET is appended as the last one
   SWITCH_T: 1.2,
+  TOP_VIEW: { halfHeight: 60, ahead: 30 },   // second view (C): world units seen above/below the centre, which is this far ahead of the ship
   RETURN_T: 1.6,
   GOD_SPEED: 80, GOD_BOOST: 6,
   FOV: 60, NEAR: 0.5, FAR: 30000, SKY_RADIUS: 15000,
 
   // --- post-processing
   BLOOM: { strength: 0.55, radius: 0.5, threshold: 1.0 },
+  OUTLINE_PX: 1.5,        // toon outline half-width in pixels (key T); the line is about twice this
 };

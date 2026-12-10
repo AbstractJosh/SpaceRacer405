@@ -1,10 +1,13 @@
 // Laser bolts (G4), explosion particles and the post-processing pipeline (3.3).
 import * as THREE from 'three/webgpu';
-import { pass, uniform, screenUV, smoothstep, vec3, vec4 } from 'three/tsl';
+import { pass, uniform, screenUV, screenSize, smoothstep, max, float, vec2, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { CONFIG as C } from './config.js';
-import { segmentSphere } from './collide.js';
+import { segmentSphere, segmentColumn } from './collide.js';
 import { canvasTexture } from './world.js';
+import { toonOn } from './toon.js';
+
+const FORWARD = new THREE.Vector3(0, 0, -1);
 
 // ---------------------------------------------------------------------------------------------
 // Laser: a small pool of bolts. Each bolt is two crossed quads with a soft streak texture.
@@ -31,31 +34,37 @@ export class Lasers {
       const mesh = new THREE.Group().add(new THREE.Mesh(flat, material), new THREE.Mesh(upright, material));
       mesh.visible = false;
       scene.add(mesh);
-      return { mesh, pos: new THREE.Vector3(), travelled: 0, alive: false };
+      return { mesh, pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), travelled: 0, alive: false };
     });
     this._next = new THREE.Vector3();
   }
 
-  fire(from) {
+  // A bolt from `from` flying straight towards `target` (the crosshair); the quads are turned from −Z onto that line.
+  fire(from, target) {
     const b = this.bolts.find((b) => !b.alive);
     if (!b) return;
     b.alive = b.mesh.visible = true;
     b.travelled = 0;
     b.pos.copy(from);
+    b.dir.subVectors(target, from).normalize();
     b.mesh.position.copy(from);
+    b.mesh.quaternion.setFromUnitVectors(FORWARD, b.dir);
   }
 
   // Move every bolt and test the SEGMENT it covers this frame against every asteroid's sphere.
   // At 500 units/s a bolt moves ~8 units per frame; testing only its position could step over a rock.
-  update(dt, field, onHit) {
-    const step = C.BOLT_SPEED * dt;
+  // In the top view (column = true) the bolt hits as a vertical sheet: anything above or below its path
+  // counts (segmentColumn), since that view cannot show an asteroid's height. In the chase view the
+  // bolt is a sphere moving through 3D space and must really meet the rock (segmentSphere).
+  update(dt, field, onHit, column = false) {
+    const step = C.BOLT_SPEED * dt, test = column ? segmentColumn : segmentSphere;
     for (const b of this.bolts) {
       if (!b.alive) continue;
-      this._next.copy(b.pos).z -= step;
+      this._next.copy(b.pos).addScaledVector(b.dir, step);
       let first = Infinity, hit = -1;
       field.items.forEach((a, i) => {
         if (!a.alive) return;
-        const t = segmentSphere(b.pos, this._next, a.pos, a.radius + C.BOLT_RADIUS);
+        const t = test(b.pos, this._next, a.pos, a.radius + C.BOLT_RADIUS);
         if (t < first) { first = t; hit = i; }                   // keep the nearest asteroid along the path
       });
       b.pos.copy(this._next);
@@ -120,6 +129,10 @@ export class Explosions {
 //                     smaller blurred copies (horizontal + vertical Gaussian each), summed back up
 //   3. composite    — scene + bloom, vignette, red flash when the ship is hit
 //   4. output       — tone mapping and linear → sRGB, added by RenderPipeline, drawn to the screen
+// With toon shading on (key T), step 3 also draws thick black outlines: wherever the depth seen one
+// outline-width away (8 directions) jumps by more than 10 % against this pixel's depth, there is an
+// object edge, so the pixel is painted black. The width is in screen pixels, so it is the same for the
+// ship and a far asteroid; inner edges (a rock in front of another) are outlined too.
 export function createPipeline(renderer, scene, camera) {
   const pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
@@ -131,6 +144,18 @@ export function createPipeline(renderer, scene, camera) {
   const vignette = smoothstep(0.35, 0.85, edge).mul(0.6).oneMinus();
   const flash = vec3(1.2, 0.05, 0.02).mul(hit).mul(smoothstep(0.1, 0.7, edge));
 
-  pipeline.outputNode = vec4(color.rgb.add(glow.rgb).mul(vignette).add(flash), 1);
+  // Depth → distance through the inverse projection, which is right for perspective, orthographic and the
+  // blend between them (cameras.js project). Its z and w rows do not depend on x and y, so (0, 0, depth) does.
+  // The uniform holds the camera's own matrix object, so it sees every update.
+  const depth = scenePass.getTextureNode('depth'), projInv = uniform(camera.projectionMatrixInverse);
+  const viewZ = (uv) => { const v = projInv.mul(vec4(0, 0, depth.sample(uv).r, 1)); return v.z.div(v.w).negate(); };   // distance, > 0
+  const step = vec2(C.OUTLINE_PX).div(screenSize), z = viewZ(screenUV);
+  let jump = float(0);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+    jump = max(jump, viewZ(screenUV.add(step.mul(vec2(dx, dy)))).sub(z).abs().div(z));
+  }
+  const outline = smoothstep(0.08, 0.12, jump).mul(toonOn).oneMinus();   // 0 on an outline, 1 elsewhere
+
+  pipeline.outputNode = vec4(color.rgb.add(glow.rgb).mul(vignette).mul(outline).add(flash), 1);
   return { pipeline, hit };
 }
