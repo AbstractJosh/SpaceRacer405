@@ -211,8 +211,17 @@ Libraries: three.js 0.187.0 (`three/webgpu`, `three/tsl`) and the add-ons `Bloom
 
 ## AI use
 
-Tool: Claude (Anthropic), in Claude Code.
+Tool: Claude (Anthropic), used through Claude Code, an AI coding assistant that reads and edits the project files.
 
-- This README and the report were compiled by AI.
-- Sound effects: made with earshot, with AI assistance.
-- Code written and debugged with AI: the top view, the column collision tests and mouse aiming.
+- **README and report:** I asked it to compile both from the code and the problems I ran into. I read them, had
+  them shortened where they were too long, and kept the result. The report's screenshots were also captured by the
+  AI, by playing the game in a browser.
+- **Sound effects:** made with earshot, with the AI's help. I kept the seven sounds listed under Assets.
+- **Top view:** I asked it to write and debug the camera switch along a Bézier curve and the perspective-to-orthographic
+  projection blend.
+- **Column collision tests:** written and debugged with AI, so that in the top view what touches on screen collides.
+- **Mouse aiming:** moving the crosshair with the mouse, pointer lock and the sensitivity slider, written with AI. It
+  also found and fixed the bug where only the first shot fired.
+- **Smaller changes:** the Main menu button in the pause menu, hiding the cursor while playing, and Space as a fire key.
+
+I kept this code after testing it in the game and with `npm run check`.
