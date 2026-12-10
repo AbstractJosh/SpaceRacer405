@@ -204,11 +204,15 @@ screenshots/      screenshots for the report
 
 ## Reused code
 
-No lab or Week 9 code was copied. Libraries: three.js 0.187.0 (`three/webgpu`, `three/tsl`) and the add-ons
-`BloomNode`, `GLTFLoader` and `BufferGeometryUtils.mergeVertices`. No game engine, physics engine or
-camera-control add-on: the collision tests (`collide.js`), Bézier curves (`bezier.js`) and all cameras
-(`cameras.js`) are written by hand.
+No lab or Week 9 code was copied. Taken from my own game *A Bit Physical*: the Bézier curve code
+(`bezier.js`), the toon shader (`toon.js`) and the aiming mechanic (`main.js` `aimPoint`).
+Libraries: three.js 0.187.0 (`three/webgpu`, `three/tsl`) and the add-ons `BloomNode`, `GLTFLoader` and
+`BufferGeometryUtils.mergeVertices`. No game engine, physics engine or camera-control add-on.
 
 ## AI use
 
-`<TODO — write this section before submitting. The assignment asks for: the tool, what you asked it, and what you kept.>`
+Tool: Claude (Anthropic), in Claude Code.
+
+- This README and the report were compiled by AI.
+- Sound effects: made with earshot, with AI assistance.
+- Code written and debugged with AI: the top view, the column collision tests and mouse aiming.
